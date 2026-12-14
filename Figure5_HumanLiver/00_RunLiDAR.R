@@ -1,0 +1,22 @@
+source("00_Functions.R", local=TRUE)
+# Fit LiDAR from the supplied preprocessed Seurat data.rds.
+library(LiDAR)
+library(Seurat)
+prior_dir <- path.expand(Sys.getenv("HL_PRIOR_DIR", file.path(file.path(project_dir,".."), "NicheNet_prior")))
+ensure_dir(intermediate_dir)
+for (sample_id in samples) {
+  ensure_dir(file.path(intermediate_dir,sample_id))
+  data <- readRDS(file.path(data_dir[[sample_id]],data_file))
+  stopifnot("SCT" %in% names(data@assays))
+  data <- assign_regions(data, sample_id)
+  coord <- image_coordinates(data)
+  set.seed(random_seed)
+  x <- CreateLiDAR(data, assay="SCT", ligand_target_matrix=readRDS(file.path(prior_dir,"ligand_target_matrix.rds")), lr_network=readRDS(file.path(prior_dir,"lr_network.rds")),coord=coord,coord_cols=colnames(coord))
+  x <- ImputeExpr(x,nn=30)
+  x <- BuildNetworks(x,n=c(500,700))
+  x <- InferResponse(x,normalize=TRUE)
+  x <- BinLigandExpr(x,bin=NULL,n_bins=10,imp=TRUE)
+  x <- FitPropagation(x,CalcLigandConc=TRUE,imp=TRUE,permutation_p=FALSE)
+  x <- ComputeScores(x,mode="aggregate",pval=0.001,imp=TRUE,coupling=0,Log=FALSE)
+  saveRDS(x,file.path(intermediate_dir,sample_id,lidar_file))
+}

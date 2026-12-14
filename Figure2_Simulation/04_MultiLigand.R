@@ -1,3 +1,4 @@
+source("00_Functions.R")
 # Simulate 500 ligand-receptor pairs and evaluate response-noise mixtures.
 
 ncell <- 8000
@@ -8,9 +9,11 @@ nreceptor = 500
 ligandname = paste0("Ligand_", 1:nligand)
 receptorname = paste0("Receptor_", 1:nreceptor)
 
-cell_pos_label <- simulate_spatial_positions(breast_rds, ncell, seed = 123L)
-cell_pos_label <- align_sim_positions(readRDS("Plotdata/simulated_positions.rds"), cell_pos_label)
-
+cell_pos_label <- simulate_spatial_positions(breast_rds, ncell, seed = 456L)
+saveRDS(
+  cell_pos_label,
+  "data_intermediate/multi_simulated_positions.rds"
+)
 # Random sender and receiver assignments ----
 set.seed(123)
 
@@ -102,10 +105,7 @@ expr_all <- do.call(cbind, gene_expression_list)
 lidardata <- new_sim_lidardata(expr_all, cell_pos_label, ligandname, receptorname)
 
 # Calculate cell distances ----
-lidardata <- CalcLigandDist(lidardata,
-                            dist_threshold = 10,
-                            distance_bin = 5,
-                            include_self = TRUE, RealDist = FALSE)
+lidardata <- BinLigandExpr(lidardata, bin = 5, n_bins = 10, imp = TRUE)
 
 # Simulate ligand-specific distance-decay profiles ----
 
@@ -167,7 +167,7 @@ colnames(ligand_pred) = ligandname
 # Save the simulated data used for ligand interaction analyses.
 qs::qsave(list(lidardata = lidardata, cell_pos_label = cell_pos_label,
                ligand_pred = ligand_pred, ligandname = ligandname),
-          "Plotdata/multi_simulation.qs")
+          "data_intermediate/multi_simulation.qs")
 
 # Mix true responses with shuffled responses ----
 set.seed(617)
@@ -207,7 +207,7 @@ for (k in seq_along(noise_levels)) {
 
   lidardata@Diffusion@ligand_act <- check_response(mixed_activity_list[[k]], cell_pos_label$cell, ligandname)
 
-  lidardata_tmp <- OptLigandDiff(
+  lidardata_tmp <- FitPropagation(
     lidardata,
     CalcLigandConc = TRUE
   )
@@ -228,21 +228,6 @@ vln_df <- bind_rows(
   })
 )
 
-p_noise_mixture <- ggplot(vln_df, aes(x = noise_level, y = r)) +
-  geom_violin(trim = FALSE, scale = "width") +
-  geom_boxplot(width = 0.12, outlier.size = 0.3, alpha = 0.4) +
-  xlab("Noise level") +
-  ylab("Diffusion correlation (r)") +
-  theme_LiDAR(
-    show_border = TRUE,
-    show_xy = TRUE,
-    show_tick_labels = TRUE,
-    text_size = 14
-  ) +
-  theme(
-    axis.text.x = element_text(angle = 45, hjust = 1)
-  )
-
 median_df <- vln_df %>%
   group_by(noise_level) %>%
   summarise(
@@ -254,7 +239,14 @@ write.csv(data.frame(Ligand = ligandname, Range = rep(c("Short-range", "Long-ran
                      ki = par1_list, n = par2_list), "Plotdata/multi_ligand_truth.csv", row.names = FALSE)
 write.csv(vln_df, "Plotdata/noise_mixture.csv", row.names = FALSE)
 write.csv(median_df, "Plotdata/noise_mixture_summary.csv", row.names = FALSE)
-ggsave("Plot/Noise_mixture.pdf", p_noise_mixture, width = 6, height = 4)
+
+qs::qsave(
+  list(
+    noise_levels = noise_levels,
+    mixed_diffusion_list = mixed_diffusion_list
+  ),
+  "data_intermediate/multi_fit_results.qs"
+)
 
 # Record the software environment.
 dir.create("logs", recursive = TRUE, showWarnings = FALSE)

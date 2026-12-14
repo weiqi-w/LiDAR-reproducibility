@@ -1,3 +1,4 @@
+source("00_Functions.R")
 # Define generation of 100 independently assigned ligand response profiles.
 
 generate_incorrect_ligand <- function(cell_pos_label) {
@@ -98,10 +99,7 @@ generate_incorrect_ligand <- function(cell_pos_label) {
   lidardata <- new_sim_lidardata(expr_all, cell_pos_label, ligandname, receptorname)
 
   # Calculate cell distances ----
-  lidardata <- CalcLigandDist(lidardata,
-                              dist_threshold = 10,
-                              distance_bin = 5,
-                              include_self = TRUE, RealDist = FALSE)
+  lidardata <- BinLigandExpr(lidardata, bin = 5, n_bins = 10, imp = TRUE)
 
   # Simulate ligand-specific distance-decay profiles ----
 
@@ -198,8 +196,8 @@ generate_incorrect_ligand <- function(cell_pos_label) {
 
 # Generate controls on the spatial positions used for the single-ligand simulation.
 set.seed(123)
-control_positions <- readRDS("Plotdata/simulated_positions.rds")
-qs::qsave(generate_incorrect_ligand(control_positions), "Plotdata/incorrect_ligand_responses.qs")
+control_positions <- readRDS("data_intermediate/simulated_positions.rds")
+qs::qsave(generate_incorrect_ligand(control_positions), "data_intermediate/incorrect_ligand_responses.qs")
 
 # Record the software environment.
 dir.create("logs", recursive = TRUE, showWarnings = FALSE)

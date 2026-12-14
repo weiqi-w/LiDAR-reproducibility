@@ -7,14 +7,17 @@ library(survival)
 library(survminer)
 library(ggplot2)
 
-project_dir <- "."
-data_dir <- file.path(project_dir, "GDCdata")
-result_dir <- file.path(project_dir, "result")
-table_dir <- file.path(result_dir, "tables")
-figure_dir <- file.path(result_dir, "figures")
-log_dir <- file.path(project_dir, "logs")
-invisible(lapply(c(table_dir, figure_dir, log_dir), dir.create,
-                 recursive = TRUE, showWarnings = FALSE))
+source("../00_Common.R", local=TRUE)
+cohort <- "TCGA"
+paths <- cohort_paths(cohort)
+project_dir <- paths$root
+intermediate_dir <- paths$intermediate
+result_dir <- paths$plotdata
+table_dir <- file.path(result_dir,"tables")
+figure_dir <- file.path(result_dir,"figures")
+log_dir <- paths$logs
+data_dir <- paths$data
+invisible(lapply(c(table_dir,figure_dir),dir.create,recursive=TRUE,showWarnings=FALSE))
 
 days_per_month <- 30.44
 survival_minprop <- 0.2
@@ -42,7 +45,9 @@ check_ids <- function(x, label) {
 load_tcga_data <- function() {
   meta <- readRDS(file.path(data_dir, "meta_5year.rds"))
   expr <- readRDS(file.path(data_dir, "expr_symbol.rds"))
-  lr <- readRDS(file.path(data_dir, "lr_network.rds"))
+  lr <- readRDS(
+    file.path(prior_dir, "lr_network.rds")
+  )
   if (!all(c("OS.time", "OS") %in% colnames(meta))) {
     stop("meta_5year.rds must contain OS.time and OS.")
   }
@@ -56,6 +61,41 @@ load_tcga_data <- function() {
   if (!is.numeric(expr) && !inherits(expr, "Matrix")) {
     stop("Expression matrix must contain numeric values.")
   }
+  # Preserve the original first-match behavior of gene-symbol indexing.
+  gene_symbols <- rownames(expr)
+  
+  if (is.null(gene_symbols)) {
+    stop("Expression matrix has no gene symbols.")
+  }
+  
+  valid_gene <- !is.na(gene_symbols) & nzchar(gene_symbols)
+  duplicate_gene <- duplicated(gene_symbols) & valid_gene
+  keep_gene <- valid_gene & !duplicate_gene
+  
+  message("Original gene rows: ", nrow(expr))
+  message("Missing or empty gene symbols: ", sum(!valid_gene))
+  message("Duplicated gene rows: ", sum(duplicate_gene))
+  
+  # Save removed gene identifiers for reproducibility.
+  gene_qc <- data.frame(
+    original_row = seq_along(gene_symbols),
+    gene_symbol = gene_symbols,
+    valid = valid_gene,
+    duplicated = duplicate_gene,
+    retained = keep_gene
+  )
+  
+  write.csv(
+    gene_qc,
+    file.path(log_dir, "TCGA_gene_symbol_QC.csv"),
+    row.names = FALSE
+  )
+  
+  expr <- expr[keep_gene, , drop = FALSE]
+  
+  message("Retained gene rows: ", nrow(expr))
+  
+  # Validate cleaned gene symbols and original sample identifiers.
   check_ids(rownames(expr), "Expression gene symbols")
   check_ids(colnames(expr), "Expression sample IDs")
   check_ids(rownames(meta), "Clinical sample IDs")

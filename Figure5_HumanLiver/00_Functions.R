@@ -1,19 +1,19 @@
 # Define project paths, analysis parameters, palettes and shared downstream functions.
 # Run from Figure5_HumanLiver/; execute this file before the numbered analysis scripts.
 
-library(LiDAR)
+
 
 # Project paths----
-project_dir <- file.path(".", "2_Lidar")
+project_dir <- path.expand(Sys.getenv("HL_DATA_ROOT", "."))
 
 data_dir <- c(
-  "HCC-4L" = file.path(project_dir, "lidardata", "HCC-4L"),
-  "ICC-1L" = file.path(project_dir, "lidardata", "ICC-1L")
+  "HCC-4L" = file.path(project_dir, "data", "HCC-4L"),
+  "ICC-1L" = file.path(project_dir, "data", "ICC-1L")
 )
 
 intermediate_dir <- file.path(project_dir, "data_intermediate")
-table_dir <- file.path(project_dir, "result", "tables")
-figure_dir <- file.path(project_dir, "result", "figures")
+table_dir <- file.path(project_dir, "Plotdata")
+figure_dir <- file.path(project_dir, "Plot")
 log_dir <- file.path(project_dir, "logs")
 
 samples <- c("HCC-4L", "ICC-1L")
@@ -34,18 +34,7 @@ n_go_terms <- 8
 n_heatmap_ligands <- 50
 
 # Region definition----
-region_clusters <- list(
-  "HCC-4L" = list(
-    tumor = c(0, 1, 4, 7),
-    normal = c(2, 3, 6, 10),
-    transition = TRUE
-  ),
-  "ICC-1L" = list(
-    tumor = c(0, 4, 5, 7, 8, 10),
-    normal = NULL,
-    transition = FALSE
-  )
-)
+region_clusters <- list("HCC-4L"=list(transition=TRUE), "ICC-1L"=list(transition=FALSE))
 
 # Optional analysis----
 run_gsea <- c(
@@ -86,26 +75,25 @@ ensure_dir <- function(path) {
   dir.create(path, recursive = TRUE, showWarnings = FALSE)
 }
 
+image_coordinates <- function(data) {
+  xy <- data@images[["slice1"]]@coordinates
+  ids <- colnames(data)
+  stopifnot(!anyDuplicated(rownames(xy)), all(ids %in% rownames(xy)))
+  xy[ids, c("imagecol", "imagerow"), drop = FALSE]
+}
+
 # Region functions----
-assign_regions <- function(data, tumor_clusters, normal_clusters = NULL) {
-  clusters <- as.character(data$seurat_clusters)
-  if (length(clusters) != ncol(data) || anyNA(clusters)) {
-    stop("The preprocessed object must contain complete seurat_clusters labels.")
-  }
-
-  if (is.null(normal_clusters)) {
-    tcn <- ifelse(clusters %in% as.character(tumor_clusters), "t", "n")
-  } else {
-    tcn <- ifelse(
-      clusters %in% as.character(tumor_clusters),
-      "t",
-      ifelse(clusters %in% as.character(normal_clusters), "n", "c")
-    )
-  }
-
-  names(tcn) <- colnames(data)
-  data$tcn <- tcn[colnames(data)]
-
+assign_regions <- function(data, sample_id) {
+  meta <- data[[]]
+  ids <- colnames(data)
+  if (!"tcn" %in% names(meta)) stop("Missing tcn in data.rds for ", sample_id)
+  stopifnot(!anyDuplicated(rownames(meta)), setequal(ids, rownames(meta)))
+  z <- as.character(meta[ids, "tcn"])
+  z <- tolower(trimws(z))
+  z <- unname(c(t="t",tumor="t",n="n",normal="n",c="c",transition="c")[z])
+  expected <- if(region_clusters[[sample_id]]$transition) c("t","n","c") else c("t","n")
+  if(anyNA(z)||!setequal(z,expected)) stop("Invalid region labels for ",sample_id)
+  data$tcn <- setNames(z,colnames(data))
   data
 }
 
@@ -230,7 +218,7 @@ run_go_enrichment <- function(genes) {
 
   clusterProfiler::enrichGO(
     gene = unique(gene_df$ENTREZID),
-    OrgDb = org.Hs.eg.db,
+    OrgDb = org.Hs.eg.db::org.Hs.eg.db,
     keyType = "ENTREZID",
     ont = "BP",
     pvalueCutoff = 0.05,
@@ -335,7 +323,7 @@ plot_signed_edge_distance <- function(
     tumor_color = "#424280",
     transition_color = "#E0E0E0"
 ) {
-  coord <- data@images[[image_name]]@coordinates
+  coord <- data@images[[image_name]]@coordinates[colnames(data), , drop = FALSE]
   coord$cell <- rownames(coord)
 
   metadata <- data[[]]
@@ -456,4 +444,4 @@ safe_spearman <- function(x, y) {
 }
 
 # Create output directories.
-invisible(lapply(c(intermediate_dir, table_dir, figure_dir, log_dir), ensure_dir))
+invisible(lapply(c(figure_dir, log_dir), ensure_dir))

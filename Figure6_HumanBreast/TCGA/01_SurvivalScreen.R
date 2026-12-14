@@ -1,3 +1,5 @@
+source("00_Functions.R", local=TRUE)
+options(digits=7)
 # Screen ligand expression and LR expression products for five-year OS.
 
 tcga <- load_tcga_data()

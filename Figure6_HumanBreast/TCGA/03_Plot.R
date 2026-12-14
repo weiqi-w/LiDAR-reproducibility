@@ -1,0 +1,13 @@
+source("../00_Common.R",local=TRUE)
+source("../00_PlotFunctions.R",local=TRUE)
+paths <- cohort_paths("TCGA")
+figure_dir <- paths$plot
+read_fig <- function(nm) read_csv(file.path(paths$plotdata,"figures",nm))
+read_tab <- function(nm) read_csv(file.path(paths$plotdata,"tables",nm))
+colors <- c("#6E78A8","#C79A52")
+stems <- c("EFNB2_expression_TCGA_5y_KM","EPHB4_expression_TCGA_5y_KM","EFNB2_EPHB4_LR_TCGA_5y_KM")
+titles <- c("EFNB2 expression","EPHB4 expression","EFNB2-EPHB4 expression")
+ps <- lapply(seq_along(stems),function(i)render_km(read_fig(paste0(stems[i],"_sourcedata.csv")),titles[i],colors=colors,kind="tcga"))
+for(i in seq_along(stems))save_pages(file.path(figure_dir,paste0(stems[i],".pdf")),list(ps[[i]]),5,5)
+p_all <- survminer::arrange_ggsurvplots(ps,print=FALSE,ncol=3,nrow=1,risk.table.height=0.25)
+save_pages(file.path(figure_dir,"EFNB2_EPHB4_TCGA_5y_KM.pdf"),list(p_all),15,5)

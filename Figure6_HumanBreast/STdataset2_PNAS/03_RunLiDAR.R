@@ -1,0 +1,22 @@
+source("00_Functions.R", local=TRUE)
+library(Seurat)
+set.seed(1234)
+ltm <- readRDS(file.path(prior_dir,"ligand_target_matrix.rds"))
+lr <- readRDS(file.path(prior_dir,"lr_network.rds"))
+for (sample_name in selected_samples_qc) {
+  message("Fit ", sample_name)
+  seu <- readRDS(file.path(paths$intermediate,"preprocessed",paste0(sample_name,".rds")))
+  stopifnot(ncol(seu)>=800, ncol(seu)==get_selection(cohort)$n_spots[match(sample_name,get_selection(cohort)$Sample)])
+  x <- LiDAR::CreateLiDAR(seu,assay="SCT",ligand_target_matrix=ltm,lr_network=lr)
+  x <- LiDAR::ImputeExpr(x,nn=30)
+  x <- LiDAR::BuildNetworks(x,n=c(500,700))
+  x <- LiDAR::InferResponse(x,normalize=TRUE)
+  x <- LiDAR::BinLigandExpr(x,bin=NULL,n_bins=10,imp=TRUE)
+  stopifnot(dim(x@Diffusion@ligand_dist)[3]==11L)
+  x <- LiDAR::FitPropagation(x,CalcLigandConc=TRUE,imp=TRUE,permutation_p=FALSE)
+  x <- LiDAR::ComputeScores(x,mode="aggregate",pval=0.001,imp=TRUE,coupling=0,Log=FALSE)
+  saveRDS(x,file.path(lidar_object_dir,paste0(sample_name,"_lidardata.rds")))
+  
+  rm(seu,x); gc()
+}
+writeLines(capture.output(sessionInfo()),file.path(log_dir,"02_RunLiDAR_sessionInfo.txt"))

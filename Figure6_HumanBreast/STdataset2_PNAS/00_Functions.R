@@ -3,19 +3,22 @@
 
 library(LiDAR)
 
-project_dir <- "."
-intermediate_dir <- file.path(project_dir, "data_intermediate")
-lidar_dir <- file.path(intermediate_dir, "lidar")
-diffusion_dir <- file.path(intermediate_dir, "ligand_diffusion")
-patient_dir <- file.path(intermediate_dir, "patient_level")
-association_dir <- file.path(intermediate_dir, "clinical_association")
-clinical_file <- file.path(intermediate_dir, "clinical_meta_clean.rds")
-result_dir <- file.path(project_dir, "result")
-table_dir <- file.path(result_dir, "tables")
-figure_dir <- file.path(result_dir, "figures")
-log_dir <- file.path(project_dir, "logs")
-invisible(lapply(c(diffusion_dir, patient_dir, association_dir, table_dir, figure_dir, log_dir),
-                 dir.create, recursive = TRUE, showWarnings = FALSE))
+source("../00_Common.R", local=TRUE)
+cohort <- "STdataset2_PNAS"
+paths <- cohort_paths(cohort)
+project_dir <- paths$root
+intermediate_dir <- paths$intermediate
+result_dir <- paths$plotdata
+table_dir <- file.path(result_dir,"tables")
+figure_dir <- file.path(result_dir,"figures")
+log_dir <- paths$logs
+lidar_object_dir <- lidar_dir <- file.path(intermediate_dir,"lidar_object")
+diffusion_dir <- file.path(intermediate_dir,"ligand_diffusion")
+patient_dir <- file.path(intermediate_dir,"patient_level")
+association_dir <- file.path(intermediate_dir,"clinical_association")
+clinical_file <- file.path(paths$intermediate,"clinical_meta_clean.rds")
+selected_samples_qc <- get_selection(cohort)$Sample
+invisible(lapply(c(lidar_object_dir,diffusion_dir,patient_dir,association_dir,table_dir,figure_dir),dir.create,recursive=TRUE,showWarnings=FALSE))
 
 # Analysis settings.
 diffusion_r_cutoff <- 0
@@ -58,12 +61,7 @@ read_pseudobulk_expression <- function(directory, genes) {
     expression <- data.frame(GSE.ID = colnames(logCPM),
                              as.data.frame(t(as.matrix(logCPM[genes, , drop = FALSE]))),
                              check.names = FALSE, row.names = NULL)
-  } else if (file.exists(csv_file)) {
-    expression <- read.csv(csv_file, check.names = FALSE, stringsAsFactors = FALSE,
-                           colClasses = c(GSE.ID = "character"))
-  } else {
-    stop("Provide pseudobulk_logCPM.rds or pseudobulk_target_gene_expression.csv.")
-  }
+  } else stop("Run 02_Pseudobulk.R first")
   if (!all(c("GSE.ID", genes) %in% names(expression))) stop("Missing expression columns.")
   expression <- expression[, c("GSE.ID", genes), drop = FALSE]
   check_unique_ids(expression$GSE.ID, "Pseudobulk GSE.ID")

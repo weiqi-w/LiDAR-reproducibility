@@ -2,7 +2,6 @@
 # Run from Figure2_Simulation/; execute this file before the numbered analysis scripts.
 
 library(LiDAR)
-
 library(Seurat)
 library(MASS)
 library(dplyr)
@@ -13,7 +12,8 @@ library(FNN)
 library(qs)
 
 # Set the input path or define the LIDAR_BREAST_RDS environment variable.
-breast_rds <- Sys.getenv("LIDAR_BREAST_RDS", "data/preprocessed_data_2.rds")
+breast_rds <- Sys.getenv("LIDAR_BREAST_RDS", 
+                         "data/Visium_HumanBreastCancer_BlockA_Section2.rds")
 
 # Output directories.
 dir.create("Plot", showWarnings = FALSE, recursive = TRUE)
@@ -119,7 +119,6 @@ new_sim_lidardata <- function(expr, cell_pos_label, ligandname, receptorname) {
                                    ligand_conc = empty_mat,
                                    dist_threshold = numeric(0),
                                    bin = numeric(0),
-                                   include_self = FALSE,
                                    failed_ligand = character(0)),
 
                    Lidarscore = new("Lidarscore",
@@ -144,6 +143,7 @@ new_sim_lidardata <- function(expr, cell_pos_label, ligandname, receptorname) {
   lidardata@ImputationData@ligand_exp <- lidardata@Data@ligand_exp
   lidardata@ImputationData@receptor_exp <- lidardata@Data@receptor_exp
   lidardata@Image@pos <- as.data.frame(cell_pos_label[, c("x", "y")])
+  rownames(lidardata@Image@pos) <- rownames(expr)
   lidardata@cellname <- rownames(expr)
   lidardata@genename <- colnames(expr)
   lidardata@ncell <- nrow(expr)
@@ -211,6 +211,7 @@ align_sim_positions <- function(reference, other) {
 # Retrieve fitted values by ligand ID, retaining failed fits as missing values.
 fit_values <- function(diffusion, ids, field) {
   tab <- diffusion@ligand_diff
+  if (field=="r" && !"r" %in% names(tab)) field <- "coupling"
   if (!nrow(tab)) return(setNames(rep(NA_real_, length(ids)), ids))
   stopifnot(all(c("Ligand", field) %in% names(tab)), !anyNA(tab$Ligand),
             !anyDuplicated(tab$Ligand), !anyDuplicated(ids))
@@ -224,3 +225,7 @@ check_response <- function(mat, ids, ligands) {
   stopifnot(identical(rownames(mat), ids), identical(colnames(mat), ligands))
   mat
 }
+
+maxmin <- function(x) (x-min(x))/diff(range(x))
+
+dir.create("data_intermediate",recursive=TRUE,showWarnings=FALSE)

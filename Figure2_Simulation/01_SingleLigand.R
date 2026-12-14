@@ -1,3 +1,4 @@
+source("00_Functions.R")
 # Simulate one ligand-receptor pair, true responses, and noise controls.
 
 ncell <- 8000
@@ -9,7 +10,7 @@ ligandname = paste0("Ligand_", 1:n_ligand)
 receptorname = paste0("Receptor_", 1:n_receptor)
 
 cell_pos_label <- simulate_spatial_positions(breast_rds, ncell, seed = 123L)
-saveRDS(cell_pos_label, "Plotdata/simulated_positions.rds")
+saveRDS(cell_pos_label, "data_intermediate/simulated_positions.rds")
 
 # Assign spatial sender, receiver and non-interacting regions.
 cell_pos_label$label = ifelse((cell_pos_label$sim_clusters %in% c(1,3,12,13,5,8,15)),"Sender", ifelse(cell_pos_label$sim_clusters %in% c(9,7,11,22), "Non-interacting", "Receiver"))
@@ -24,27 +25,12 @@ cell_pos_label$Label <- smooth_clusters(
 )
 
 # Final Figure 0 celltype----
-p0 = ggplot(cell_pos_label, aes(x, y, color = Label))+
-  geom_point(size = 1, alpha = 1)+
-  scale_color_manual(
-    values = c(
-      "Sender" = "#D0362C",
-      "Receiver" = "#397BB0",
-      "Non-interacting" = "#F5C17D"
-    )
-  ) +
-  theme_LiDAR(show_border = FALSE, show_legend = TRUE,text_size = 14)
-
-
-pdf("./Plot/Spatial_Label.pdf", width = 5, height = 3)
-print(p0)
-dev.off()
-ggsave("./Plot/Spatial_Label.jpg", plot = p0, width = 5, height = 3)
 
 # Random noise ----
 n1_n = 100
 n1 = matrix((rnorm(ncell * n1_n, mean = 10, sd = 1)), nrow = ncell, ncol = n1_n)
 rownames(n1) <- cell_pos_label$cell
+colnames(n1) <- paste0("n1_", seq_len(ncol(n1)))
 
 # Spatially autocorrelated noise ----
 coords <- cell_pos_label %>% dplyr::select(x, y) %>% as.matrix()
@@ -76,6 +62,7 @@ for (i in seq_len(n2_n)) {
 }
 
 rownames(n2) <- cell_pos_label$cell
+colnames(n2) <- paste0("n2_", seq_len(ncol(n2)))
 
 # True ligand responses ----
 
@@ -111,11 +98,8 @@ gene_expression[idx_receiver, receptorname] <-
 lidardata <- new_sim_lidardata(gene_expression, cell_pos_label, ligandname, receptorname)
 
 # Calculate cell distances ----
-lidardata <- CalcLigandDist(lidardata,
-                            dist_threshold = 10,
-                            distance_bin = 5,
-                            include_self = TRUE, RealDist = FALSE)
-qsave(lidardata,"Simulated_single_ligand_multi_act.qs")
+lidardata <- BinLigandExpr(lidardata, bin = 5, n_bins = 10, imp = TRUE)
+qsave(lidardata,"data_intermediate/Simulated_single_ligand_multi_act.qs")
 
 # Simulate ligand-specific distance-decay profiles ----
 n_par = 300
@@ -153,6 +137,9 @@ for (i in 1:n_par){
 
 ligand_conc <- do.call(cbind, ligand_conc_list)
 rownames(ligand_conc) <- cell_pos_label$cell
+colnames(ligand_conc) <- paste0(
+  "Conc", seq_len(ncol(ligand_conc))
+)
 
 ligand_pred_list = list()
 for (i in 1:n_par){
@@ -175,6 +162,9 @@ for (i in 1:n_par){
 
 ligand_pred <- do.call(cbind, ligand_pred_list)
 rownames(ligand_pred) <- cell_pos_label$cell
+colnames(ligand_pred) <- paste0(
+  "Conc", seq_len(ncol(ligand_pred))
+)
 
 #Add noise----
 set.seed(123)
@@ -247,6 +237,7 @@ for (j in seq_len(n4_n)) {
 }
 
 rownames(n4) <- cell_pos_label$cell
+colnames(n4) <- paste0("n4_", seq_len(ncol(n4)))
 
 # Save the simulated response profiles and their ground truth.
 qs::qsave(list(cell_pos_label = cell_pos_label, ligandname = ligandname,
@@ -254,7 +245,7 @@ qs::qsave(list(cell_pos_label = cell_pos_label, ligandname = ligandname,
               ligand_pred_noise_perm = ligand_pred_noise_perm,
               n1 = n1, n2 = n2, n4 = n4,
               par1_list = par1_list, par2_list = par2_list,
-              rng_state = .Random.seed), "Plotdata/single_simulation.qs")
+              rng_state = .Random.seed), "data_intermediate/single_simulation.qs")
 
 # Record the software environment.
 dir.create("logs", recursive = TRUE, showWarnings = FALSE)

@@ -4,15 +4,15 @@
 library(LiDAR)
 
 # Paths----
-project_dir <- "."
+project_dir <- path.expand(Sys.getenv("ME_DATA_ROOT", "."))
 
-preprocess_dir <- file.path(project_dir, "1_Preprocess")
-lidar_dir <- file.path(project_dir, "2_LiDAR")
-benchmark_dir <- file.path(project_dir, "3_Benchmark")
+preprocess_dir <- file.path(project_dir, "data_intermediate", "Preprocess")
+lidar_dir <- file.path(project_dir, "data_intermediate", "LiDAR")
+benchmark_dir <- file.path(project_dir, "data", "Benchmark")
 
-intermediate_dir <- file.path(benchmark_dir, "data_intermediate")
-result_dir <- file.path(benchmark_dir, "result")
-log_dir <- file.path(benchmark_dir, "logs")
+intermediate_dir <- file.path(project_dir, "data_intermediate")
+result_dir <- file.path(project_dir, "Plotdata")
+log_dir <- file.path(project_dir, "logs")
 
 ## Intermediate data----
 benchmark_intermediate_dir <- file.path(intermediate_dir, "benchmark")
@@ -21,8 +21,8 @@ ccc_intermediate_dir <- file.path(intermediate_dir, "ccc_cluster")
 pairwise_intermediate_dir <- file.path(intermediate_dir, "pairwise")
 
 ## Result directories----
-main_figure_dir <- file.path(result_dir, "figures", "main")
-supp_figure_dir <- file.path(result_dir, "figures", "supplementary")
+main_figure_dir <- result_dir
+supp_figure_dir <- result_dir
 table_dir <- file.path(result_dir, "tables")
 
 # Input files----
@@ -36,7 +36,7 @@ seu_file <- file.path(
 ## LiDAR----
 lidar_file <- file.path(
   lidar_dir,
-  "lidardata_E9.5_E1S1.MOSTA_thres10_260217.rds"
+  "lidardata_E9.5_E1S1.MOSTA_thres10.rds"
 )
 
 lidar_moran_file <- file.path(
@@ -116,7 +116,7 @@ moran_top_n <- 50
 moran_spatial_top_n <- 10
 
 ## LiDAR ligand selection----
-lidar_diffusion_p_cutoff <- 0.01
+lidar_diffusion_p_cutoff <- 0.001
 lidar_diffusion_r_cutoff <- 0
 lidar_cluster_top_n <- 100
 
@@ -335,7 +335,7 @@ library(ggplot2)
 
 # Dual-gene 3D plot----
 plot_dual_gene_3d <- function(
-    seu,
+    coords,
     gene1,
     gene2,
     gene_name1,
@@ -343,12 +343,10 @@ plot_dual_gene_3d <- function(
     scale_factor = 1
 ) {
   
-  coords <- Seurat::GetTissueCoordinates(seu)
-  
   plot_df <- data.frame(
-    cell = rownames(coords),
-    x = -coords[, 1],
-    y = coords[, 2],
+    cell = coords$cell,
+    x = -coords$x,
+    y = coords$y,
     z1 = gene1 * scale_factor,
     z2 = -gene2 * scale_factor
   )
@@ -775,8 +773,10 @@ plot_go_moran <- function(
       midpoint = 9.5
     ) +
     ggplot2::scale_size(
-      range = c(1, 10)
+      range = c(1, 10),
+      labels = scales::label_number(accuracy = 0.01)
     ) +
+    ggplot2::scale_x_continuous(labels = scales::label_number(accuracy = 0.01)) +
     theme_Lidar1() +
     ggplot2::labs(
       x = "Mean Moran's I",
@@ -937,7 +937,7 @@ match_annotation <- function(
 align_benchmark_scores <- function(score, cells, method) {
   if (anyNA(cells) || anyDuplicated(cells)) stop("Invalid coordinate cell IDs.")
   explicit_ids <- if (is.data.frame(score)) .row_names_info(score, 1L) > 0L else !is.null(rownames(score))
-  score <- as.data.frame(score, check.names = FALSE)
+  score <- if (inherits(score, "Matrix")) as.data.frame(as.matrix(score), check.names=FALSE) else as.data.frame(score, check.names = FALSE)
   if (nrow(score) != length(cells)) stop(method, ": score row count differs from coordinate count.")
   index_values <- function(v) {
     identical(v, as.character(seq_len(nrow(score)))) ||
@@ -975,4 +975,20 @@ get_score_column <- function(score, column, method) {
   value <- score[, column]
   if (!is.numeric(value) || any(!is.finite(value))) stop(method, ": invalid scores in ", column)
   value
+}
+
+# Canonical source tables and output paths.
+plot_dir <- file.path(project_dir, "Plot")
+prior_dir <- path.expand(Sys.getenv("ME_PRIOR_DIR", file.path(project_dir, "..", "NicheNet_prior")))
+raw_dir <- file.path(project_dir, "data", "Rawdata")
+write_table <- function(x, module, name) {
+  d <- file.path(result_dir, module); dir.create(d, recursive=TRUE, showWarnings=FALSE)
+  write.csv(x, file.path(d,name), row.names=FALSE)
+}
+read_table <- function(module,name) read.csv(file.path(result_dir,module,name), check.names=FALSE)
+fit_table <- function(x) {
+  z <- x@Diffusion@ligand_diff
+  if (!"r" %in% names(z)) z$r <- z$coupling
+  stopifnot(all(c("Ligand","r","p.value") %in% names(z)))
+  z
 }

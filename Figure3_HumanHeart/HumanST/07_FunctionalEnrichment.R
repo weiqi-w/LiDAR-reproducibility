@@ -1,0 +1,16 @@
+source("00_Functions.R")
+# Calculate GSEA from the DEG and frozen gene sets.
+library(dplyr); library(fgsea)
+d <- read_csv(st("fib2group_deg.csv")) %>% filter(!is.na(avg_log2FC)) %>% distinct()
+require_cols(d,c("X","avg_log2FC")); check_ids(d$X,"GSEA genes")
+gene_list <- sort(setNames(d$avg_log2FC,d$X),decreasing=TRUE)
+# Frozen pathway definitions are a reference input, not a precomputed enrichment result.
+gene_sets <- readRDS(external_st("Reference","GOBP_gene_sets.rds"))
+stopifnot(is.list(gene_sets),!is.null(names(gene_sets)),!anyDuplicated(names(gene_sets)))
+set.seed(123); gsea_res <- fgsea(pathways=gene_sets,stats=gene_list)
+gsea_res <- gsea_res %>% arrange(desc(NES))
+write_qs(gsea_res,st("FunctionalEnrichment","gsea_res.qs"))
+csv <- as.data.frame(gsea_res); for(nm in names(csv)[vapply(csv,is.list,logical(1))]) csv[[nm]] <- vapply(csv[[nm]],paste,collapse=";",FUN.VALUE=character(1))
+write_table(csv,st("FunctionalEnrichment","GSEA_Res.csv"))
+write_qs(list(gene_sets=gene_sets,gene_list=gene_list,gsea_res=gsea_res),st("FunctionalEnrichment","GSEA_table_sourcedata.qs"))
+record_session("HumanST_07_FunctionalEnrichment")

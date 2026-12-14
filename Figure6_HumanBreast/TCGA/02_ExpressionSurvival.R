@@ -1,3 +1,5 @@
+source("00_Functions.R", local=TRUE)
+options(digits=7)
 # Reproduce five-year KM plots for EFNB2, EPHB4 and combined expression.
 
 # Read the same precomputed inputs; no clinical or expression preprocessing.
@@ -128,81 +130,6 @@ write.csv(
   ),
   row.names = FALSE
 )
-
-
-# Save combined KM figure.
-p_all <- arrange_ggsurvplots(
-  list(
-    res_efnb2$plot,
-    res_ephb4$plot,
-    res_lr$plot
-  ),
-  print = FALSE,
-  ncol = 3,
-  nrow = 1,
-  risk.table.height = 0.25
-)
-
-pdf(
-  file.path(
-    figure_dir,
-    "EFNB2_EPHB4_TCGA_5y_KM.pdf"
-  ),
-  width = 18,
-  height = 6
-)
-
-print(
-  p_all
-)
-
-dev.off()
-
-# Save individual KM figures.
-pdf(
-  file.path(
-    figure_dir,
-    "EFNB2_expression_TCGA_5y_KM.pdf"
-  ),
-  width = 6,
-  height = 6
-)
-
-print(
-  res_efnb2$plot
-)
-
-dev.off()
-
-pdf(
-  file.path(
-    figure_dir,
-    "EPHB4_expression_TCGA_5y_KM.pdf"
-  ),
-  width = 6,
-  height = 6
-)
-
-print(
-  res_ephb4$plot
-)
-
-dev.off()
-
-pdf(
-  file.path(
-    figure_dir,
-    "EFNB2_EPHB4_LR_TCGA_5y_KM.pdf"
-  ),
-  width = 6,
-  height = 6
-)
-
-print(
-  res_lr$plot
-)
-
-dev.off()
 
 
 write.csv(res_lr[["data"]], file.path(

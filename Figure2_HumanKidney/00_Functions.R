@@ -1,23 +1,22 @@
 # Define project configuration, sample annotations, and downstream analysis helpers.
 # Run from Figure2_HumanKidney/; execute this file before the numbered analysis scripts.
 
-library(LiDAR)
 
 library(dplyr)
 library(ggplot2)
 
 ## Paths----
-project_dir <- "2_LiDAR"
-lidar_dir <- file.path(project_dir, "lidardata")
+project_dir <- "Plotdata"
+lidar_dir <- file.path("data_intermediate", "lidardata")
 
-intermediate_dir <- file.path(project_dir, "data_intermediate")
+intermediate_dir <- "data_intermediate"
 diffusion_dir <- file.path(intermediate_dir, "diffusion")
 scope_dir <- file.path(intermediate_dir, "scope")
 association_dir <- file.path(intermediate_dir, "association")
 
-figure_dir <- file.path(project_dir, "result", "figures")
-table_dir <- file.path(project_dir, "result", "tables")
-source_data_dir <- file.path(project_dir, "result", "source_data")
+figure_dir <- "Plot"
+table_dir <- file.path(project_dir, "tables")
+source_data_dir <- file.path(project_dir, "source_data")
 
 dir.create(diffusion_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(scope_dir, recursive = TRUE, showWarnings = FALSE)
@@ -29,7 +28,56 @@ dir.create(source_data_dir, recursive = TRUE, showWarnings = FALSE)
 ## LiDAR parameters----
 distance_bin <- 10
 dist_threshold <- 50
-scope_cutoff <- 0.01
+
+dir.create("data", showWarnings=FALSE)
+dir.create("logs", showWarnings=FALSE)
+# Recover the endpoint used in the fitted model, including the zero-weight bin.
+fit_endpoint <- function(x, cfg) {
+  positive <- function(z) is.numeric(z) && length(z)==1L && is.finite(z) && z>0
+  if (positive(cfg$B)) return(cfg$B)
+  if (is.numeric(cfg$distance) && length(cfg$distance)>1L && all(is.finite(cfg$distance)) &&
+      positive(max(cfg$distance))) return(max(cfg$distance))
+  obj <- x@Diffusion
+  field <- function(nm) if (nm %in% methods::slotNames(obj)) methods::slot(obj,nm) else NULL
+  bins <- field("ligand_dist")
+  axis <- suppressWarnings(as.numeric(if (length(dim(bins))==3L) dimnames(bins)[[3L]] else NULL))
+  if (length(axis)>1L && all(is.finite(axis)) && axis[1]==0 && all(diff(axis)>0)) return(max(axis))
+  width <- field("bin")
+  count <- dim(bins)[3L]
+  if (!positive(count)) count <- field("dist_threshold")
+  if (positive(width) && positive(count) && count>1L) return(width*(count-1L))
+  stop("Cannot determine fitted maximum distance from LiDAR object.")
+}
+
+# Analytical 1% crossing using the same log-scale calculation as LiDAR CalcRanges.
+range01 <- function(ki, n, B) {
+  out <- rep(NA_real_,length(ki))
+  ok <- is.finite(ki) & ki>0 & is.finite(n) & n>0
+  a <- log(0.01) - n[ok]*log(ki[ok])
+  logden <- pmax(a,0) + log1p(exp(-abs(a)))
+  out[ok] <- exp(log(B)+(log1p(-0.01)-logden)/n[ok])
+  out
+}
+
+kidney_fit <- function(x) {
+  raw <- x@Diffusion@ligand_diff
+  B <- fit_endpoint(x,attr(raw,"fit_config"))
+  d <- as.data.frame(raw)
+  if (!"r" %in% names(d) && "coupling" %in% names(d)) d$r <- d$coupling
+  if (!"ki" %in% names(d) && "kappa" %in% names(d)) d$ki <- d$kappa
+  stopifnot(all(c("Ligand","ki","n","r","p.value") %in% names(d)),
+            !anyNA(d$Ligand), !anyDuplicated(d$Ligand))
+  if (!"r01" %in% names(d)) d$r01 <- range01(d$ki,d$n,B)
+  d$max_distance <- B
+  d
+}
+raw_path <- function(id) file.path("data", "Rawdata", id)
+anno_path <- function(id) file.path("data_intermediate", "preprocessed", id, paste0("anno_", id, ".qs"))
+prior_files <- file.path("../NicheNet_prior", c("ligand_target_matrix.rds", "lr_network.rds"))
+fit_path <- function(id) file.path(lidar_dir,id,"lidardata_bin10_thres50.qs")
+read_source <- function(nm) read.csv(file.path(source_data_dir,nm),check.names=FALSE,stringsAsFactors=FALSE)
+representative_ligands <- c("SERPINA1","FGF9","PLAU","RARRES2","PGF","CXCL12","IGF2","TGFB1","BMP7")
+profile_group_colors <- c("Normal Kidney"="#023047","Early Diabetic Kidney"="#1B839F","Tumor Injury Kidney"="#BB5561")
 
 ## Sample information----
 sample_info <- data.frame(
@@ -84,9 +132,20 @@ group_colors <- c(
   "Tumor Injury Kidney" = "#BB5561"
 )
 
+# Sample the fitted curve only for plotting. The endpoint need not be an integer.
+reconstruct_decay <- function(ki,n,B) {
+  dist <- unique(c(seq.int(0,floor(B)),B))
+  z <- dist/B
+  w <- -expm1(n*log(z))*stats::plogis(-n*(log(z)-log(ki)))
+  w[z==0] <- 1
+  w[z>=1] <- 0
+  data.frame(Distance=dist, Diffusion=w)
+}
+
 ## Extract ligand diffusion profile----
-get_ligand_diffusion_data <- function(ligand, diff_list, bin = 10, thres = 50) {
+get_ligand_diffusion_data <- function(ligand, diff_list) {
   all_data <- list()
+
 
   for (sample_id in names(diff_list)) {
     df <- diff_list[[sample_id]]
@@ -98,21 +157,9 @@ get_ligand_diffusion_data <- function(ligand, diff_list, bin = 10, thres = 50) {
     r <- sub_df$r[1]
     p <- sub_df$p.value[1]
 
-    p_diff <- plot_one_ligand_diff(
-      ligand,
-      ki,
-      n,
-      r,
-      p,
-      bin,
-      thres
-    )
-
-    plot_data <- p_diff$data
-    if (is.null(plot_data) || nrow(plot_data) == 0L) next
-    if (!all(c("Distance", "Diffusion") %in% names(plot_data))) {
-      stop("plot_one_ligand_diff() must return data with Distance and Diffusion columns.")
-    }
+    if (!all(is.finite(c(ki,n))) || ki <= 0 || n <= 0) next
+    B <- sub_df$max_distance[1]
+    plot_data <- reconstruct_decay(ki,n,B)
     plot_data$ID <- sample_id
     plot_data$r <- r
     plot_data$p <- p
@@ -125,80 +172,13 @@ get_ligand_diffusion_data <- function(ligand, diff_list, bin = 10, thres = 50) {
   dplyr::bind_rows(all_data)
 }
 
-## Calculate the first distance with a decay weight below the cutoff ----
-analyze_scope <- function(all_data, cutoff = 0.01) {
-  scope_table <- all_data %>%
-    dplyr::filter(Diffusion < cutoff) %>%
-    dplyr::group_by(ID) %>%
-    dplyr::summarise(
-      scope = min(Distance),
-      .groups = "drop"
-    )
-
-  if (nrow(scope_table) == 0L) {
-    return(list(scope_table = scope_table, min_scope = scope_table, max_scope = scope_table))
-  }
-
-  min_scope <- scope_table %>%
-    dplyr::filter(scope == min(scope))
-
-  max_scope <- scope_table %>%
-    dplyr::filter(scope == max(scope))
-
-  list(
-    scope_table = scope_table,
-    min_scope = min_scope,
-    max_scope = max_scope
-  )
-}
-
-## Calculate effective spatial ranges across samples ----
-analyze_ligand_scope <- function(
-    ligands,
-    diff_list,
-    bin = 10,
-    thres = 50,
-    cutoff = 0.01
-) {
-  results <- list()
-
-  for (ligand in ligands) {
-    all_data <- get_ligand_diffusion_data(
-      ligand,
-      diff_list,
-      bin,
-      thres
-    )
-
-    if (is.null(all_data)) {
-      warning("No profile data for ligand: ", ligand)
-      next
-    }
-
-    scope_res <- analyze_scope(
-      all_data,
-      cutoff = cutoff
-    )
-
-    if (nrow(scope_res$scope_table) == 0L) {
-      warning("No cutoff crossing for ligand: ", ligand)
-      next
-    }
-
-    results[[ligand]] <- scope_res$scope_table
-  }
-
-  if (length(results) == 0L) stop("No effective spatial ranges could be calculated.")
-
-  scope_long <- purrr::map_dfr(
-    names(results),
-    function(ligand) {
-      df <- results[[ligand]]
-      df$Ligand <- ligand
-      df
-    }
-  )
-
+## Use fitted analytical ranges independently of the display grid.
+analyze_ligand_scope <- function(common_ligands, diff_list) {
+  scope_long <- dplyr::bind_rows(lapply(names(diff_list), function(id) {
+    d <- diff_list[[id]]
+    data.frame(ID=id,scope=d$r01[match(common_ligands,d$Ligand)],Ligand=common_ligands)
+  })) %>% dplyr::filter(is.finite(scope))
+  if (!nrow(scope_long)) stop("No finite effective ranges.")
   scope_wide <- scope_long %>%
     tidyr::pivot_wider(
       names_from = ID,
@@ -209,6 +189,8 @@ analyze_ligand_scope <- function(
   for (id in setdiff(names(diff_list), names(scope_wide))) {
     scope_wide[[id]] <- NA_real_
   }
+
+  scope_wide <- scope_wide[, c("Ligand", names(diff_list)), drop=FALSE]
 
   scope_summary <- scope_long %>%
     dplyr::group_by(Ligand) %>%

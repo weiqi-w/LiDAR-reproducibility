@@ -1,7 +1,8 @@
+source("00_Functions.R")
 # Evaluate LiDAR under synergistic and antagonistic ligand response mixtures.
 
 # Load the simulated ligand responses and propagation distances.
-simulation <- qs::qread("Plotdata/multi_simulation.qs")
+simulation <- qs::qread("data_intermediate/multi_simulation.qs")
 lidardata <- simulation$lidardata
 cell_pos_label <- simulation$cell_pos_label
 ligand_pred <- simulation$ligand_pred
@@ -120,35 +121,6 @@ syn_df_noise = add_noise_and_permute(
 
 pos_exp <- cbind(cell_pos_label, syn_df_noise)
 
-p1 = ggplot(pos_exp, aes(x, y)) +
-  geom_point(aes(color = `ligand_1`), size = 1) +
-  scale_color_gradient(low = "grey99", high = "#6563A4") +
-  theme_bw() +
-  theme(panel.grid = element_blank()) +
-  labs(x = "x", y = "y", color = "Ligand Conc") +
-  theme_LiDAR(show_border = FALSE, show_legend = FALSE,text_size = 14)
-p2 = ggplot(pos_exp, aes(x,y))+
-  geom_point(size = 1, aes(color = ligand_2))+
-  scale_color_gradient(low = "grey99",high = "#187BB9")+
-  theme_bw()+
-  theme(panel.grid =element_blank()) +
-  labs(x="x",y="y", color = "Ligand Conc")+
-  theme_LiDAR(show_border = FALSE, show_legend = FALSE,text_size = 14)
-p3 = ggplot(pos_exp, aes(x,y))+
-  geom_point(size = 1, aes(color = syn))+
-  scale_color_gradient(low = "grey99",high = "#3F6FAE")+
-  theme_bw()+
-  theme(panel.grid =element_blank()) +
-  labs(x="x",y="y", color = "Ligand Conc")+
-  theme_LiDAR(show_border = FALSE, show_legend = FALSE,text_size = 14)
-p4 = ggplot(pos_exp, aes(x,y))+
-  geom_point(size = 1, aes(color = ang))+
-  scale_color_gradient(low = "grey99",high = "#8B3A5C")+
-  theme_bw()+
-  theme(panel.grid =element_blank()) +
-  labs(x="x",y="y", color = "Ligand Conc")+
-  theme_LiDAR(show_border = FALSE, show_legend = FALSE,text_size = 14)
-ggsave("Plot/Ligand_interaction_example.pdf", p1+p2+p3+p4, width = 8, height = 5)
 write.csv(pos_exp, "Plotdata/ligand_interaction_example.csv", row.names = FALSE)
 ## Run LiDAR diffusion optimization----
 
@@ -164,7 +136,7 @@ for (alpha in syn_weights) {
   lidardata@Diffusion@ligand_act <- check_response(mix_within_list[[paste0("mix_", alpha)]], cell_pos_label$cell, ligandname)
   colnames(lidardata@Diffusion@ligand_act) <- ligandname
 
-  lidardata_tmp <- OptLigandDiff(
+  lidardata_tmp <- FitPropagation(
     lidardata,
     CalcLigandConc = TRUE
   )
@@ -175,7 +147,7 @@ for (alpha in syn_weights) {
   lidardata@Diffusion@ligand_act <- check_response(mix_cross_list[[paste0("mix_", alpha)]], cell_pos_label$cell, ligandname)
   colnames(lidardata@Diffusion@ligand_act) <- ligandname
 
-  lidardata_tmp <- OptLigandDiff(
+  lidardata_tmp <- FitPropagation(
     lidardata,
     CalcLigandConc = TRUE
   )
@@ -210,24 +182,6 @@ vln_df <- bind_rows(
   })
 )
 
-p_synergy_violin <- ggplot(vln_df, aes(x = interaction(group, noise_level), y = r, fill = group)) +
-  geom_violin(trim = FALSE, scale = "width", alpha = 0.6) +
-  geom_boxplot(width = 0.1, outlier.size = 0.3, alpha = 0.4) +
-  labs(
-    x = "Synergy Strength & Mixing Type",
-    y = "Diffusion Correlation (r)"
-  ) +
-  theme_LiDAR(
-    show_border = TRUE,
-    show_xy = TRUE,
-    show_tick_labels = TRUE,
-    text_size = 14
-  ) +
-  theme(
-    axis.text.x = element_text(angle = 45, hjust = 1),
-    legend.position = "none"
-  )
-
 # Calculate the proportion with r > 0.5 by strength and group.
 vln_df_summary <- vln_df %>%
   group_by(noise_level, group) %>%
@@ -237,32 +191,9 @@ vln_df_summary <- vln_df %>%
     n_simulated = n(), .groups = "drop"
   )
 
-group_colors <- c(
-  "#187BB9",
-  "#179454",
-  "#E25C25",
-  "#E11E2D"
-)
-names(group_colors) <- c("Long mix Long","Long mix Short","Short mix Long","Short mix Short")
-
 synergy_summary <- vln_df_summary
 write.csv(vln_df, "Plotdata/synergy.csv", row.names = FALSE)
 write.csv(synergy_summary, "Plotdata/synergy_summary.csv", row.names = FALSE)
-
-# Plot the proportions.
-p_synergy <- ggplot(vln_df_summary, aes(x = noise_level, y = ratio_above_05, color = group, group = group)) +
-  geom_line(linewidth = 1) +
-  geom_point(size = 2) +
-  labs(
-    x = "Synergy Strength",
-    y = "Proportion of r > 0.5"
-  ) +
-  scale_x_continuous(n.breaks = 10)+
-  theme_Lidar1() +
-  scale_color_manual(values = group_colors) +
-  theme(
-    legend.position = "left"
-  )
 
 # Antagonistic mixtures ----
 set.seed(6182)
@@ -334,7 +265,7 @@ for (alpha in ant_levels) {
   lidardata@Diffusion@ligand_act <- check_response(antagonist_within_list[[paste0("ant_", alpha)]], cell_pos_label$cell, ligandname)
   colnames(lidardata@Diffusion@ligand_act) <- ligandname
 
-  lidardata_tmp <- OptLigandDiff(
+  lidardata_tmp <- FitPropagation(
     lidardata,
     CalcLigandConc = TRUE
   )
@@ -345,7 +276,7 @@ for (alpha in ant_levels) {
   lidardata@Diffusion@ligand_act <- check_response(antagonist_cross_list[[paste0("ant_", alpha)]], cell_pos_label$cell, ligandname)
   colnames(lidardata@Diffusion@ligand_act) <- ligandname
 
-  lidardata_tmp <- OptLigandDiff(
+  lidardata_tmp <- FitPropagation(
     lidardata,
     CalcLigandConc = TRUE
   )
@@ -380,24 +311,6 @@ vln_df <- bind_rows(
   })
 )
 
-p_antagonism_violin <- ggplot(vln_df, aes(x = interaction(group, alpha), y = r, fill = group)) +
-  geom_violin(trim = TRUE, scale = "width", alpha = 0.6) +
-  geom_boxplot(width = 0.1, outlier.size = 0.3, alpha = 0.4) +
-  labs(
-    x = "Antagonism Strength & Mixing Type",
-    y = "Diffusion Correlation (r)"
-  ) +
-  theme_LiDAR(
-    show_border = TRUE,
-    show_xy = TRUE,
-    show_tick_labels = TRUE,
-    text_size = 14
-  ) +
-  theme(
-    axis.text.x = element_text(angle = 45, hjust = 1),
-    legend.position = "none"
-  )
-
 vln_df_summary <- vln_df %>%
   group_by(alpha, group) %>%
   summarise(
@@ -405,36 +318,33 @@ vln_df_summary <- vln_df %>%
     n_failed = sum(!is.finite(r)),
     n_simulated = n(), .groups = "drop"
   )
-group_colors <- c(
-  "#187BB9",
-  "#179454",
-  "#E25C25",
-  "#E11E2D"
-)
-names(group_colors) <- c("Long mix Long","Long mix Short","Short mix Long","Short mix Short")
 antagonism_summary <- vln_df_summary
 write.csv(vln_df, "Plotdata/antagonism.csv", row.names = FALSE)
 write.csv(antagonism_summary, "Plotdata/antagonism_summary.csv", row.names = FALSE)
 
-# Plot the proportions.
-p_antagonism <- ggplot(vln_df_summary, aes(x = alpha, y = ratio_above_05, color = group, group = group)) +
-  geom_line(linewidth = 1) +
-  geom_point(size = 2) +
-  labs(
-    x = "Antagonism Strength (Alpha)",
-    y = "Proportion of r > 0.5"
-  ) +
-  scale_x_continuous(n.breaks = 10)+
-  theme_Lidar1() +
-  scale_color_manual(values = group_colors) +
-  theme(
-    legend.position = "left"
-  )
+multi_fit_path <- "data_intermediate/multi_fit_results.qs"
 
-ggsave("Plot/Synergy_violin.pdf", p_synergy_violin, width = 8, height = 4)
-ggsave("Plot/Synergy.pdf", p_synergy, width = 5, height = 4)
-ggsave("Plot/Antagonism_violin.pdf", p_antagonism_violin, width = 8, height = 4)
-ggsave("Plot/Antagonism.pdf", p_antagonism, width = 5, height = 4)
+multi_fit_results <- qs::qread(multi_fit_path)
+multi_fit_results$syn_weights <- syn_weights
+
+multi_fit_results$syn_diffusion_list_ssll <-
+  syn_diffusion_list_ssll
+
+multi_fit_results$syn_diffusion_list_slls <-
+  syn_diffusion_list_slls
+
+multi_fit_results$ant_levels <- ant_levels
+
+multi_fit_results$ant_diffusion_list_ssll <-
+  ant_diffusion_list_ssll
+
+multi_fit_results$ant_diffusion_list_slls <-
+  ant_diffusion_list_slls
+
+qs::qsave(
+  multi_fit_results,
+  multi_fit_path
+)
 
 # Record the software environment.
 dir.create("logs", recursive = TRUE, showWarnings = FALSE)
